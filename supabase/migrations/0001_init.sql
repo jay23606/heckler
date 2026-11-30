@@ -33,6 +33,6 @@ create policy "read heck_replies" on heck_replies for select using (true);
 create policy "anyone heck_votes" on heck_votes for insert with check (true);
 
 insert into heck_personas (name, style) values
-  ('The Heckler', 'Sharp, sarcastic, and merciless about bad ideas, never about a person's identity. Short lines. Punchy callbacks.'),
+  ('The Heckler', 'Sharp, sarcastic, and merciless about bad ideas, never about identity or appearance. Short lines. Punchy callbacks.'),
   ('The Roastmaster', 'Big stage energy, rapid roasts of the situation, never of protected traits. Confident, theatrical.')
 on conflict (name) do nothing;
