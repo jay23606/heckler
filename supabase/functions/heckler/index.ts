@@ -28,12 +28,12 @@ Deno.serve(async (req) => {
     return new Response("prompt must be 1-500 characters", { status: 400, headers: cors });
   }
 
-  const { data: persona } = await db.from("personas").select("*").eq("id", persona_id).maybeSingle();
+  const { data: persona } = await db.from("heck_personas").select("*").eq("id", persona_id).maybeSingle();
   if (!persona) return new Response("unknown persona", { status: 404, headers: cors });
 
   // Teach by example: the best-rated replies from this persona go into the prompt.
   const { data: best } = await db
-    .from("replies").select("prompt, reply").eq("persona_id", persona.id)
+    .from("heck_replies").select("prompt, reply").eq("persona_id", persona.id)
     .order("rating", { ascending: false }).limit(5);
   const examples = (best ?? []).map((b) => `Heckle: ${b.prompt}\nReply: ${b.reply}`).join("\n\n");
 
@@ -57,7 +57,7 @@ ${examples ? "Examples of replies people liked:\n" + examples : ""}`;
     return new Response("the comedian is taking the night off", { status: 422, headers: cors });
   }
 
-  const { data: saved } = await db.from("replies")
+  const { data: saved } = await db.from("heck_replies")
     .insert({ persona_id: persona.id, prompt, reply }).select("id").single();
 
   return Response.json({ id: saved?.id, reply }, { headers: cors });

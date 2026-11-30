@@ -3,32 +3,81 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Heckle AI comedians, vote on their comebacks, and hear them aloud.">
   <title>Heckler</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
-    h1 { margin-bottom: .25rem; }
-    .msg { padding: .6rem .8rem; border-radius: 8px; margin: .5rem 0; }
-    .you { background: #eef; }
-    .bot { background: #fee; }
-    .votes button { margin-right: .3rem; }
-    form { display: flex; gap: .5rem; margin-top: 1rem; }
-    input[type=text] { flex: 1; padding: .5rem; }
+    :root { --ink:#1d1b2a; --paper:#fffaf3; --accent:#e4572e; --accent2:#2e86ab; --soft:#f1e9dc; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--paper); }
+    header { padding:1.5rem 1rem .5rem; max-width:860px; margin:auto; }
+    h1 { margin:0; font-size:2.4rem; letter-spacing:-.02em; }
+    h1 span { color:var(--accent); }
+    .tag { margin:.2rem 0 0; opacity:.75; }
+    main { max-width:860px; margin:auto; padding:0 1rem 3rem; }
+    h2 { font-size:1.1rem; text-transform:uppercase; letter-spacing:.08em; margin:1.6rem 0 .6rem; color:var(--accent2); }
+    .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:.75rem; }
+    .card { background:#fff; border:2px solid var(--soft); border-radius:12px; padding:.9rem; cursor:pointer; text-align:left; font:inherit; color:inherit; }
+    .card.on { border-color:var(--accent); box-shadow:0 0 0 3px #e4572e22; }
+    .card b { display:block; font-size:1.05rem; }
+    .card small { opacity:.75; }
+    .bar { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; margin-top:1rem; }
+    select, button.go { font:inherit; padding:.55rem .8rem; border-radius:10px; border:2px solid var(--soft); background:#fff; }
+    button.go { background:var(--accent); color:#fff; border-color:var(--accent); font-weight:600; cursor:pointer; }
+    button.go:disabled { opacity:.5; cursor:wait; }
+    label { font-size:.95rem; }
+    #log { min-height:8rem; margin-top:1rem; }
+    .msg { padding:.7rem .9rem; border-radius:14px; margin:.5rem 0; max-width:88%; line-height:1.4; }
+    .you { background:var(--soft); margin-left:auto; }
+    .bot { background:#fff; border:2px solid var(--soft); }
+    .bot .name { font-size:.8rem; font-weight:700; color:var(--accent2); margin-bottom:.2rem; }
+    .votes { margin-top:.4rem; }
+    .votes button { font:inherit; border:1px solid var(--soft); background:var(--paper); border-radius:8px; padding:.2rem .55rem; margin-right:.3rem; cursor:pointer; }
+    .votes button:disabled { opacity:.45; cursor:default; }
+    form.heckle { display:flex; gap:.5rem; margin-top:1rem; position:sticky; bottom:0; background:var(--paper); padding:.5rem 0; }
+    form.heckle input { flex:1; font:inherit; padding:.7rem .9rem; border-radius:12px; border:2px solid var(--soft); min-width:0; }
+    .hof { display:grid; gap:.5rem; }
+    .hof div { background:#fff; border-left:4px solid var(--accent); padding:.5rem .8rem; border-radius:6px; }
+    .hof small { opacity:.7; }
+    .status { min-height:1.2rem; font-size:.9rem; opacity:.8; margin-top:.4rem; }
+    @media (max-width:520px) { h1 { font-size:1.9rem; } form.heckle { flex-direction:column; } }
   </style>
 </head>
 <body>
-  <h1>Heckler</h1>
-  <p>Pick a comedian, heckle them, and vote on the replies.</p>
-  <label>Comedian <select id="persona"></select></label>
-  <label><input type="checkbox" id="speak"> Speak replies aloud</label>
-  <div id="log"></div>
-  <form id="form">
-    <input type="text" id="prompt" maxlength="500" placeholder="Heckle away..." required>
-    <button>Heckle</button>
-  </form>
+  <header>
+    <h1>Heck<span>ler</span></h1>
+    <p class="tag">Pick a comedian. Heckle them. Vote on the comebacks. The best ones teach them what works.</p>
+  </header>
+  <main>
+    <h2>Comedians</h2>
+    <div class="cards" id="cards"></div>
+
+    <div class="bar">
+      <label>Voice
+        <select id="voice"><option value="">Default</option></select>
+      </label>
+      <label><input type="checkbox" id="speak" checked> Speak replies</label>
+    </div>
+
+    <h2 id="chat-title">Heckle</h2>
+    <div id="log" aria-live="polite"></div>
+    <form class="heckle" id="form">
+      <input type="text" id="prompt" maxlength="500" placeholder="Heckle away..." autocomplete="off" required>
+      <button class="go" id="send">Heckle</button>
+    </form>
+    <div class="status" id="status"></div>
+
+    <h2>Hall of Fame</h2>
+    <div class="hof" id="hof"><small>Loading the best comebacks...</small></div>
+  </main>
+
   <script src="config.js"></script>
   <script>
     const cfg = window.HECKLER_CONFIG;
+    const REST = `${cfg.SUPABASE_URL}/rest/v1`;
     const headers = { apikey: cfg.SUPABASE_ANON_KEY, Authorization: `Bearer ${cfg.SUPABASE_ANON_KEY}` };
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
     const voter = (() => {
       try {
         let v = localStorage.getItem("heckler-voter");
@@ -37,70 +86,154 @@
       } catch { return crypto.randomUUID(); }
     })();
 
-    const log = document.getElementById("log");
-    const personaSel = document.getElementById("persona");
-    const speakBox = document.getElementById("speak");
+    let personas = [];
+    let current = null;
+    const voted = new Set(JSON.parse(localStorage.getItem("heckler-voted") || "[]"));
 
-    function say(text) {
-      if (!speakBox.checked || !("speechSynthesis" in window)) return;
-      speechSynthesis.cancel();
-      speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    async function api(path, opts = {}) {
+      const res = await fetch(`${REST}${path}`, { ...opts, headers: { ...headers, ...(opts.headers || {}) } });
+      if (!res.ok) throw new Error(`${res.status}`);
+      return res.json();
     }
 
-    function addMsg(cls, text, replyId) {
+    function setStatus(text) { $("status").textContent = text; }
+
+    // --- comedians ---
+    async function loadPersonas() {
+      personas = await api("/heck_personas?select=id,name,style&order=name");
+      const cards = $("cards");
+      cards.innerHTML = "";
+      personas.forEach((p) => {
+        const b = document.createElement("button");
+        b.className = "card";
+        b.dataset.id = p.id;
+        b.innerHTML = `<b>${esc(p.name)}</b><small>${esc(p.style.split(".")[0])}.</small>`;
+        b.onclick = () => selectPersona(p.id);
+        cards.appendChild(b);
+      });
+      if (personas.length) selectPersona(personas[0].id);
+    }
+
+    function selectPersona(id) {
+      current = personas.find((p) => p.id === id);
+      document.querySelectorAll(".card").forEach((c) => c.classList.toggle("on", c.dataset.id === id));
+      $("chat-title").textContent = `Heckle ${current.name}`;
+      $("log").innerHTML = "";
+      loadHallOfFame();
+    }
+
+    // --- voices (built-in browser speech) ---
+    function loadVoices() {
+      const sel = $("voice");
+      const keep = sel.value;
+      sel.innerHTML = '<option value="">Default</option>';
+      for (const v of speechSynthesis.getVoices()) {
+        const o = document.createElement("option");
+        o.value = v.name;
+        o.textContent = `${v.name} (${v.lang})`;
+        sel.appendChild(o);
+      }
+      sel.value = keep;
+    }
+    if ("speechSynthesis" in window) {
+      loadVoices();
+      speechSynthesis.onvoiceschanged = loadVoices;
+    }
+    function say(text) {
+      if (!$("speak").checked || !("speechSynthesis" in window)) return;
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      const v = speechSynthesis.getVoices().find((x) => x.name === $("voice").value);
+      if (v) u.voice = v;
+      u.rate = 1.05;
+      speechSynthesis.speak(u);
+    }
+
+    // --- chat log ---
+    function addMsg(kind, text, replyId, who) {
       const div = document.createElement("div");
-      div.className = `msg ${cls}`;
-      div.textContent = text;
+      div.className = `msg ${kind}`;
+      if (kind === "bot") div.innerHTML = `<div class="name">${esc(who || "")}</div><div>${esc(text)}</div>`;
+      else div.textContent = text;
       if (replyId) {
-        const votes = document.createElement("div");
-        votes.className = "votes";
+        const row = document.createElement("div");
+        row.className = "votes";
         for (const [label, value] of [["👍", 1], ["👎", -1]]) {
           const b = document.createElement("button");
           b.textContent = label;
-          b.onclick = async () => {
-            await fetch(`${cfg.SUPABASE_URL}/rest/v1/votes`, {
-              method: "POST",
-              headers: { ...headers, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates" },
-              body: JSON.stringify({ reply_id: replyId, voter, vote: value }),
-            });
-            b.disabled = true;
-          };
-          votes.appendChild(b);
+          b.disabled = voted.has(replyId);
+          b.onclick = () => vote(replyId, value, row);
+          row.appendChild(b);
         }
-        div.appendChild(votes);
+        div.appendChild(row);
       }
-      log.appendChild(div);
-      log.scrollTop = log.scrollHeight;
+      $("log").appendChild(div);
+      div.scrollIntoView({ block: "end", behavior: "smooth" });
     }
 
-    async function loadPersonas() {
-      const res = await fetch(`${cfg.SUPABASE_URL}/rest/v1/personas?select=id,name`, { headers });
-      for (const p of await res.json()) {
-        const o = document.createElement("option");
-        o.value = p.id;
-        o.textContent = p.name;
-        personaSel.appendChild(o);
+    async function vote(replyId, value, row) {
+      row.querySelectorAll("button").forEach((b) => (b.disabled = true));
+      try {
+        const res = await fetch(`${REST}/heck_votes`, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates" },
+          body: JSON.stringify({ reply_id: replyId, voter, vote: value }),
+        });
+        if (!res.ok) throw new Error(`${res.status}`);
+        voted.add(replyId);
+        localStorage.setItem("heckler-voted", JSON.stringify([...voted].slice(-500)));
+        setStatus(value > 0 ? "Thanks. The comedian is taking notes." : "Noted. Better luck next heckle.");
+        loadHallOfFame();
+      } catch {
+        setStatus("Couldn't record that vote. Try again.");
+        row.querySelectorAll("button").forEach((b) => (b.disabled = false));
       }
     }
 
-    document.getElementById("form").addEventListener("submit", async (e) => {
+    // --- heckling ---
+    $("form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const prompt = document.getElementById("prompt").value.trim();
+      if (!current) return;
+      const prompt = $("prompt").value.trim();
       if (!prompt) return;
       addMsg("you", prompt);
-      document.getElementById("prompt").value = "";
-      const res = await fetch(`${cfg.SUPABASE_URL}/functions/v1/heckler`, {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ persona_id: personaSel.value, prompt }),
-      });
-      if (!res.ok) { addMsg("bot", "The comedian is offstage. Try again.", null); return; }
-      const { id, reply } = await res.json();
-      addMsg("bot", reply, id);
-      say(reply);
+      $("prompt").value = "";
+      $("send").disabled = true;
+      setStatus(`${current.name} is thinking...`);
+      try {
+        const res = await fetch(`${cfg.SUPABASE_URL}/functions/v1/heckler`, {
+          method: "POST",
+          headers: { ...headers, "Content-Type": "application/json" },
+          body: JSON.stringify({ persona_id: current.id, prompt }),
+        });
+        if (!res.ok) {
+          const msg = res.status === 422 ? "The comedian is taking the night off." : "The comedian is offstage. Try again.";
+          addMsg("bot", msg, null, current.name);
+        } else {
+          const { id, reply } = await res.json();
+          addMsg("bot", reply, id, current.name);
+          say(reply);
+        }
+      } catch {
+        addMsg("bot", "No signal from the stage. Check your connection.", null, current.name);
+      } finally {
+        setStatus("");
+        $("send").disabled = false;
+      }
     });
 
-    loadPersonas();
+    // --- Hall of Fame: the best replies for this comedian ---
+    async function loadHallOfFame() {
+      if (!current) return;
+      const rows = await api(
+        `/heck_replies?select=prompt,reply,rating&persona_id=eq.${current.id}&order=rating.desc,created_at.desc&limit=8`
+      ).catch(() => []);
+      $("hof").innerHTML = rows.length
+        ? rows.map((r) => `<div><small>Heckle: ${esc(r.prompt)} · score ${r.rating}</small><br>${esc(r.reply)}</div>`).join("")
+        : "<small>No comebacks yet. Be the first heckler.</small>";
+    }
+
+    loadPersonas().catch(() => setStatus("Couldn't load the comedians. Check config.js."));
   </script>
 </body>
 </html>
