@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Heckler</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }
+    h1 { margin-bottom: .25rem; }
+    .msg { padding: .6rem .8rem; border-radius: 8px; margin: .5rem 0; }
+    .you { background: #eef; }
+    .bot { background: #fee; }
+    .votes button { margin-right: .3rem; }
+    form { display: flex; gap: .5rem; margin-top: 1rem; }
+    input[type=text] { flex: 1; padding: .5rem; }
+  </style>
+</head>
+<body>
+  <h1>Heckler</h1>
+  <p>Pick a comedian, heckle them, and vote on the replies.</p>
+  <label>Comedian <select id="persona"></select></label>
+  <label><input type="checkbox" id="speak"> Speak replies aloud</label>
+  <div id="log"></div>
+  <form id="form">
+    <input type="text" id="prompt" maxlength="500" placeholder="Heckle away..." required>
+    <button>Heckle</button>
+  </form>
+  <script src="config.js"></script>
+  <script>
+    const cfg = window.HECKLER_CONFIG;
+    const headers = { apikey: cfg.SUPABASE_ANON_KEY, Authorization: `Bearer ${cfg.SUPABASE_ANON_KEY}` };
+    const voter = (() => {
+      try {
+        let v = localStorage.getItem("heckler-voter");
+        if (!v) { v = crypto.randomUUID(); localStorage.setItem("heckler-voter", v); }
+        return v;
+      } catch { return crypto.randomUUID(); }
+    })();
+
+    const log = document.getElementById("log");
+    const personaSel = document.getElementById("persona");
+    const speakBox = document.getElementById("speak");
+
+    function say(text) {
+      if (!speakBox.checked || !("speechSynthesis" in window)) return;
+      speechSynthesis.cancel();
+      speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    }
+
+    function addMsg(cls, text, replyId) {
+      const div = document.createElement("div");
+      div.className = `msg ${cls}`;
+      div.textContent = text;
+      if (replyId) {
+        const votes = document.createElement("div");
+        votes.className = "votes";
+        for (const [label, value] of [["👍", 1], ["👎", -1]]) {
+          const b = document.createElement("button");
+          b.textContent = label;
+          b.onclick = async () => {
+            await fetch(`${cfg.SUPABASE_URL}/rest/v1/votes`, {
+              method: "POST",
+              headers: { ...headers, "Content-Type": "application/json", Prefer: "resolution=merge-duplicates" },
+              body: JSON.stringify({ reply_id: replyId, voter, vote: value }),
+            });
+            b.disabled = true;
+          };
+          votes.appendChild(b);
+        }
+        div.appendChild(votes);
+      }
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    async function loadPersonas() {
+      const res = await fetch(`${cfg.SUPABASE_URL}/rest/v1/personas?select=id,name`, { headers });
+      for (const p of await res.json()) {
+        const o = document.createElement("option");
+        o.value = p.id;
+        o.textContent = p.name;
+        personaSel.appendChild(o);
+      }
+    }
+
+    document.getElementById("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const prompt = document.getElementById("prompt").value.trim();
+      if (!prompt) return;
+      addMsg("you", prompt);
+      document.getElementById("prompt").value = "";
+      const res = await fetch(`${cfg.SUPABASE_URL}/functions/v1/heckler`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ persona_id: personaSel.value, prompt }),
+      });
+      if (!res.ok) { addMsg("bot", "The comedian is offstage. Try again.", null); return; }
+      const { id, reply } = await res.json();
+      addMsg("bot", reply, id);
+      say(reply);
+    });
+
+    loadPersonas();
+  </script>
+</body>
+</html>
